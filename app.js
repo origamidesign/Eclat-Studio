@@ -880,7 +880,7 @@ function drawVideoFrame(resources,time) {
   live.drawImage(surface,0,0,W,H);
 }
 
-function record(requestedWidth=1920) {
+function record(requestedWidth=1920,requestedFormat="mp4") {
   if (recording||exportingGif)return;
   if (!canvas.captureStream || !window.MediaRecorder) {help("L’export vidéo est indisponible dans ce navigateur."); return;}
   if (!events.length) {help("Ajoutez un effet avant d’exporter la vidéo."); return;}
@@ -899,13 +899,21 @@ function record(requestedWidth=1920) {
       for (const track of audioDestination.stream.getAudioTracks()) stream.addTrack(track);
       resources.audioDestination=audioDestination;
     }
-    const formats=["video/webm;codecs=vp9","video/mp4","video/webm"];
+    const format=requestedFormat==="webm"?"webm":"mp4";
+    const hasAudio=stream.getAudioTracks().length>0;
+    const formats=format==="mp4"?
+      [hasAudio?"video/mp4;codecs=avc1,mp4a.40.2":"video/mp4;codecs=avc1","video/mp4"]:
+      ["video/webm;codecs=vp9","video/webm"];
     let recorder;
     for(const mimeType of formats){
       if(!MediaRecorder.isTypeSupported(mimeType))continue;
       try{recorder=new MediaRecorder(stream,{...settings,mimeType});break;}catch{}
     }
-    recorder??=new MediaRecorder(stream,settings);
+    if(!recorder){
+      stream.getTracks().forEach(track=>track.stop());
+      help(format==="mp4"?"Ce navigateur ne peut pas encoder en MP4. Essaie dans Edge ou Chrome.":"Ce navigateur ne peut pas encoder en WebM.");
+      return;
+    }
     const chunks=[];
     let failed=false;
     recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
@@ -920,7 +928,7 @@ function record(requestedWidth=1920) {
       updateTimeline();
       paint(performance.now());
       if(!failed&&chunks.length){
-        const type=recorder.mimeType||chunks[0].type;
+        const type=recorder.mimeType||chunks[0].type||"video/"+format;
         download(new Blob(chunks,{type}),"eclat-spectacle-"+width+"x"+height+"."+(type.includes("mp4")?"mp4":"webm"));
         help("Vidéo "+width+" × "+height+" exportée.");
       }
@@ -1009,7 +1017,7 @@ $("export").onclick=()=>{
   $("export-dialog").showModal();
 };
 $("export-dialog").onclose=event=>{
-  if (event.target.returnValue==="video") record(Number($("video-resolution").value));
+  if (event.target.returnValue==="video") record(Number($("video-resolution").value),$("video-format").value);
   if (event.target.returnValue==="gif") exportGif(Number($("gif-resolution").value));
   if (event.target.returnValue==="png") canvas.toBlob(blob=>{
     if (blob) {download(blob,"eclat-scene.png"); help("Image exportée.");}
