@@ -23,3 +23,12 @@
 #phrase-layout{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
 #phrase-layout label{margin:8px 0 2px}
 #phrase-layout button{padding:5px 8px}
+
+#phrase-layout summary{cursor:pointer;font-size:.81rem;color:var(--muted);margin-bottom:5px}
+.letter-help{font-size:.77rem;line-height:1.35}
+#phrase-colors.phrase-colors:not([hidden]){display:grid;gap:7px}
+.letter-strip{display:flex;flex-wrap:wrap;gap:4px}
+.letter-tile{display:grid;grid-template-columns:26px;grid-template-rows:21px 26px 21px auto;gap:1px;text-align:center}
+#phrase-colors .letter-tile .letter-chip{height:26px;min-width:26px;font-weight:700}
+.letter-tile .letter-arrow{padding:0;line-height:18px;border-radius:4px;color:#e5c7fc}
+.letter-height{display:block;font:10px/13px Consolas,monospace}

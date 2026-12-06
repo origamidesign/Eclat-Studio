@@ -61,15 +61,21 @@ function phraseColor(e,i){
 }
 renderLettering=function(e,age,x,y,scale,power){
  const p=phraseGeometry(e);if(!p.glyphs.length)return;
- const q=Math.min(scale*1.03,W*.80/p.width,H*.62/p.height);
+ const rowEdge=(p.height-113)*.5;
+ let above=0, below=0;
+ for(const g of p.glyphs){
+  const y=g.y+(e.letterHeights?.[g.i]??0);
+  above=Math.max(above,-y-rowEdge);below=Math.max(below,y-rowEdge);
+ }
+ const q=Math.min(scale*1.03,W*.80/p.width,H*.62/(p.height+above+below));
  const center=clamp(x,p.width*q*.54+8,W-p.width*q*.54-8);
- const baseline=clamp(y,p.height*q*.53+8,H-p.height*q*.55-13);
+ const baseline=clamp(y,(p.height*.53+above)*q+8,H-(p.height*.55+below)*q-13);
  const white=lightSprite([255,251,222]), gold=lightSprite([255,209,111]);
  ctx.lineCap="round";
  for(const g of p.glyphs){
   const c=rgb(phraseColor(e,g.i)), glowStar=lightSprite(c), warm=mixRgb(c,[255,224,146],.24);
   const fuel=lightSprite(warm), hue="rgb("+warm.join(",")+")";
-  const cx=center+g.x*q,cy=baseline+g.y*q;
+  const cx=center+g.x*q,cy=baseline+(g.y+(e.letterHeights?.[g.i]??0))*q;
   const time=age-g.launch;if(time<0)continue;
   if(time<g.flight){
     const t=time/g.flight, fall=(100+g.y*.16)*q;
@@ -115,21 +121,60 @@ function renderSwatches(){
  const e=current();phrasePanel.hidden=e.type!=="text";
  if(phrasePanel.hidden)return;
  modeSelect.value=e.letterMode==="single"?"single":"multi";
- swatches.replaceChildren();swatches.hidden=modeSelect.value==="single";
- if(swatches.hidden)return;
+ const rows=phraseRows($("message").value);
+ const count=rows.flat().filter(c=>!/\s/u.test(c)).length;
+ swatches.replaceChildren();swatches.hidden=count===0;
  let index=0;
- for(const row of phraseRows($("message").value))for(const char of row){
-  if(/\s/u.test(char))continue;
-  const i=index++;
-  const label=document.createElement("label"), box=document.createElement("input"), caption=document.createElement("span");
-  label.className="letter-chip";box.type="color";box.value=phraseColor(e,i);box.setAttribute("aria-label","Couleur du caractère "+(i+1)+" : "+char);
-  caption.textContent=char;caption.style.color=box.value;label.append(box,caption);swatches.append(label);
-  box.addEventListener("change",()=>{
-   if(recording||exportingGif||current()!==e)return;
-   if(selected)snapshot();
-   e.letterColors={...e.letterColors,[i]:box.value};
-   caption.style.color=box.value;
-  });
+ for(const row of rows){
+  const strip=document.createElement("div");strip.className="letter-strip";
+  for(const char of row){
+   if(/\s/u.test(char))continue;
+   const i=index++;
+   const tile=document.createElement("div"), label=document.createElement("label");
+   const box=document.createElement("input"), caption=document.createElement("span");
+   const badge=document.createElement("output");
+   tile.className="letter-tile";label.className="letter-chip";
+   box.type="color";box.value=phraseColor(e,i);
+   box.setAttribute("aria-label","Couleur : lettre "+(i+1)+" ("+char+")");
+   label.title="Cliquer pour choisir la couleur";
+   caption.textContent=char;caption.style.color=box.value;label.append(box,caption);
+   const adjust=(symbol,delta,verb)=>{
+    const arrow=document.createElement("button");
+    arrow.type="button";arrow.textContent=symbol;arrow.className="letter-arrow";
+    arrow.title=verb+" la lettre "+char;
+    arrow.setAttribute("aria-label",verb+" : lettre "+(i+1)+" ("+char+")");
+    arrow.onclick=()=>{
+     if(recording||exportingGif||current()!==e)return;
+     const prior=e.letterHeights?.[i]??0, value=clamp(prior+delta,-48,48);
+     if(value===prior)return;
+     if(selected)snapshot();
+     e.letterHeights=Array.from({length:count},(_,j)=>j===i?value:e.letterHeights?.[j]??0);
+     syncHeight();updateTimeline();
+    };
+    return arrow;
+   };
+   const up=adjust("↑",-8,"Monter"),down=adjust("↓",8,"Descendre");
+   function syncHeight(){
+    const n=e.letterHeights?.[i]??0;
+    badge.textContent=n<0?"+"+(-n):n>0?"−"+n:"0";
+    badge.setAttribute("aria-label",n<0?"Au-dessus de "+(-n):n>0?"En dessous de "+n:"Hauteur initiale");
+    up.disabled=n<=-48;down.disabled=n>=48;
+   }
+   badge.className="letter-height";
+   syncHeight();tile.append(up,label,down,badge);strip.append(tile);
+   box.addEventListener("change",()=>{
+    if(recording||exportingGif||current()!==e||!isColor(box.value))return;
+    if(selected)snapshot();
+    if(e.letterMode==="single"){
+     e.letterColors=Object.fromEntries(Array.from({length:count},(_,j)=>[j,e.color]));
+     e.letterMode="multi";delete e.randomColor;
+     modeSelect.value="multi";$("random-color").checked=false;
+    }
+    e.letterColors={...e.letterColors,[i]:box.value};
+    caption.style.color=box.value;
+   });
+  }
+  if(strip.children.length)swatches.append(strip);
  }
 }
 const phraseOffsets=[0,1,2].map(i=>$("phrase-offset-"+i));
