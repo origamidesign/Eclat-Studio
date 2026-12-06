@@ -645,6 +645,12 @@ function renderEffect(e,age) {
 }
 
 function paint(now) {
+  if(recording?.state==="recording"&&recordingResources?.surface){
+    const r=recordingResources;
+    const frameIndex=Math.floor(clock*30+1e-4);
+    if(frameIndex>r.lastFrame){drawVideoFrame(r,clock);r.lastFrame=frameIndex;}
+    return;
+  }
   background();
   if (cover) {
     for (const [index,age] of [[0,1.65],[1,1.50],[2,1.36],[7,1.58]]) renderEffect(demo[index],age);
@@ -752,6 +758,22 @@ function replaceEvents(items,showCover=false,newEnd=null) {
 // GIF89a, 256 couleurs et compression LZW par image.
 const gifRedBlue=Uint8Array.from({length:256},(_,i)=>Math.round(i*5/255));
 const gifGreen=Uint8Array.from({length:256},(_,i)=>Math.round(i*6/255));
+// A GIF can only store on/off transparency. Preserve the brightness of semi-transparent
+// particles against the intended dark stage, rather than turning a faint halo into a solid disc.
+const gifFadeRB=new Uint8Array(65536),gifFadeG=new Uint8Array(65536);
+for(let a=0;a<256;a++)for(let v=0;v<256;v++){
+  const key=(a<<8)|v;
+  gifFadeRB[key]=Math.round(v*a*5/65025);
+  gifFadeG[key]=Math.round(v*a*6/65025);
+}
+function gifPixelIndex(px,i,hasAlpha){
+  if(!hasAlpha)return 1+gifRedBlue[px[i]]*42+gifGreen[px[i+1]]*6+gifRedBlue[px[i+2]];
+  const a=px[i+3];
+  if(a<33)return 0;
+  const key=a<<8;
+  const color=gifFadeRB[key|px[i]]*42+gifFadeG[key|px[i+1]]*6+gifFadeRB[key|px[i+2]];
+  return color?1+color:0;
+}
 function gifWriter(width,height,hasAlpha) {
   const cache=new Uint8Array(32768), pieces=[];
   let used=0;
@@ -783,7 +805,7 @@ function gifWriter(width,height,hasAlpha) {
     function clearLinks() {while(usedLinks)links[touched[--usedLinks]]=0;}
     emit(256);
     for(let i=0;i<px.length;i+=4) {
-      const index=hasAlpha&&px[i+3]<49?0:1+gifRedBlue[px[i]]*42+gifGreen[px[i+1]]*6+gifRedBlue[px[i+2]];
+      const index=gifPixelIndex(px,i,hasAlpha);
       if(current<0){current=index;continue;}
       const key=(current<<8)|index, code=links[key];
       if(code){current=code;continue;}
@@ -843,48 +865,79 @@ async function exportGif(requestedWidth=1024) {
   }
 }
 
-function record() {
+function drawVideoFrame(resources,time) {
+  const {surface,context,blackMatte}=resources, live=ctx;
+  ctx=context;
+  try {
+    if(blackMatte){
+      ctx.fillStyle="#000";
+      ctx.fillRect(0,0,W,H);
+    }else background();
+    for(const effect of events)renderEffect(effect,time-effect.t);
+  }finally{ctx=live;}
+  canvas.classList.remove("transparent-preview");
+  live.clearRect(0,0,W,H);
+  live.drawImage(surface,0,0,W,H);
+}
+
+function record(requestedWidth=1920) {
+  if (recording||exportingGif)return;
   if (!canvas.captureStream || !window.MediaRecorder) {help("L’export vidéo est indisponible dans ce navigateur."); return;}
   if (!events.length) {help("Ajoutez un effet avant d’exporter la vidéo."); return;}
+  const width=requestedWidth===960?960:1920, height=Math.round(width*H/W/2)*2;
+  const settings={videoBitsPerSecond:width===960?10000000:32000000};
   let stream, audioDestination;
   try {
-    stream=canvas.captureStream(30);
+    const surface=document.createElement("canvas");
+    surface.width=width;surface.height=height;
+    const context=surface.getContext("2d",{alpha:false});
+    context.setTransform(width/W,0,0,height/H,0,0);
+    const resources={surface,context,blackMatte:transparent,lastFrame:-1};
+    stream=surface.captureStream(30);
     if (!muted && audio) {
       audioDestination=audio.createMediaStreamDestination();
       for (const track of audioDestination.stream.getAudioTracks()) stream.addTrack(track);
+      resources.audioDestination=audioDestination;
     }
-    const mimeType=["video/webm;codecs=vp9","video/webm","video/mp4"].find(type=>MediaRecorder.isTypeSupported(type));
-    const recorder=new MediaRecorder(stream,mimeType?{mimeType,videoBitsPerSecond:7500000}:undefined);
+    const formats=["video/webm;codecs=vp9","video/mp4","video/webm"];
+    let recorder;
+    for(const mimeType of formats){
+      if(!MediaRecorder.isTypeSupported(mimeType))continue;
+      try{recorder=new MediaRecorder(stream,{...settings,mimeType});break;}catch{}
+    }
+    recorder??=new MediaRecorder(stream,settings);
     const chunks=[];
     let failed=false;
-    recorder.ondataavailable=event=>{if (event.data.size) chunks.push(event.data);};
-    recorder.onerror=()=>{failed=true; help("L’enregistrement vidéo a échoué.");};
+    recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
+    recorder.onerror=()=>{failed=true;help("L’enregistrement vidéo a échoué.");};
     recorder.onstop=()=>{
       stream.getTracks().forEach(track=>track.stop());
-      recording=null; recordingResources=null;
+      recording=null;recordingResources=null;
       document.querySelectorAll(".library,.inspector,.timeline").forEach(panel=>panel.inert=false);
-      for (const button of [$("open"),$("clear"),$("undo"),$("demo"),$("play"),$("stop"),$("seek"),$("background")]) button.disabled=false;
+      for(const button of [$("open"),$("clear"),$("undo"),$("demo"),$("play"),$("stop"),$("seek"),$("background")])button.disabled=false;
       $("export").textContent="↓ Exporter";
       playback(false);
       updateTimeline();
-      if (!failed && chunks.length) {
-        const type=recorder.mimeType || chunks[0].type;
-        download(new Blob(chunks,{type}),`eclat-spectacle.${type.includes("mp4")?"mp4":"webm"}`);
-        help("Vidéo exportée.");
+      paint(performance.now());
+      if(!failed&&chunks.length){
+        const type=recorder.mimeType||chunks[0].type;
+        download(new Blob(chunks,{type}),"eclat-spectacle-"+width+"x"+height+"."+(type.includes("mp4")?"mp4":"webm"));
+        help("Vidéo "+width+" × "+height+" exportée.");
       }
     };
     seek(0);
-    paint(performance.now());
+    drawVideoFrame(resources,0);
     recorder.start(250);
     recording=recorder;
+    recordingResources=resources;
     document.querySelectorAll(".library,.inspector,.timeline").forEach(panel=>panel.inert=true);
-    recordingResources={audioDestination};
-    for (const button of [$("open"),$("clear"),$("undo"),$("demo"),$("play"),$("stop"),$("seek"),$("background")]) button.disabled=true;
+    for(const button of [$("open"),$("clear"),$("undo"),$("demo"),$("play"),$("stop"),$("seek"),$("background")])button.disabled=true;
     $("export").textContent="■ Terminer la vidéo";
-    help("Enregistrement du spectacle en cours…");
+    help("Export vidéo "+width+" × "+height+" en cours…");
     start();
-  } catch {
+  } catch(error) {
     stream?.getTracks().forEach(track=>track.stop());
+    console.error(error);
     help("Impossible de démarrer l’enregistrement.");
   }
 }
@@ -956,7 +1009,7 @@ $("export").onclick=()=>{
   $("export-dialog").showModal();
 };
 $("export-dialog").onclose=event=>{
-  if (event.target.returnValue==="video") record();
+  if (event.target.returnValue==="video") record(Number($("video-resolution").value));
   if (event.target.returnValue==="gif") exportGif(Number($("gif-resolution").value));
   if (event.target.returnValue==="png") canvas.toBlob(blob=>{
     if (blob) {download(blob,"eclat-scene.png"); help("Image exportée.");}
