@@ -150,7 +150,6 @@ durationSlider.oninput=()=>{
  e.letterDuration=seconds;
  syncLetterDuration();
  updateTimeline();
- if (clock>duration()) seek(duration());
 };
 durationSlider.onchange=durationSlider.onblur=()=>{durationGesture=null;};
 updateControls=function(){

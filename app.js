@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const canvas = $("scene"), ctx = canvas.getContext("2d");
+const canvas = $("scene");
+let ctx = canvas.getContext("2d");
 const W = canvas.width, H = canvas.height;
 const effects = {
   bloom:["Chrysanthème","✺","#e2a3ff","Feux"],
@@ -51,16 +52,19 @@ let clock = 0, playing = false, cover = true, previous = performance.now();
 let decor = null, decorStream = null, decorPhoto = null, decorVersion = 0;
 let muted = true, audio, recording = null, recordingResources = null;
 let transparent = false, exportingGif = false;
-let previews = [], lastStroke = null, undoStack = [];
+let previews = [], lastStroke = null, undoStack = [], endTime = null;
 const defaultLetterDuration=3.5, minLetterDuration=1, maxLetterDuration=8;
 const letterDuration=e=>Number.isFinite(e.letterDuration)?clamp(e.letterDuration,minLetterDuration,maxLetterDuration):defaultLetterDuration;
 const effectSpan=e=>e.type==="text"?1.5+letterDuration(e):e.type==="crackleDense"?5.4:
   (["willow","brocade","duo"].includes(e.type)?5.9:["bloom","mix"].includes(e.type)?4.5:3.5);
-const duration = () => Math.max(12,Math.ceil(Math.max(6,...events.map(e=>e.t+Math.max(6,effectSpan(e))))/3)*3);
+const naturalDuration = () => Math.max(12,Math.ceil(Math.max(6,...events.map(e=>e.t+Math.max(6,effectSpan(e))))/3)*3);
+const timelineLength = () => Math.max(naturalDuration(),endTime??0);
+const duration = () => endTime??naturalDuration();
+const maxEndTime = 306;
 const current = () => selected || next;
 const help = message => { $("status").textContent = message; };
 function snapshot() {
-  undoStack.push({events:events.map(e=>({...e})),cover});
+  undoStack.push({events:events.map(e=>({...e})),cover,endTime});
   if (undoStack.length > 50) undoStack.shift();
 }
 function mount(type, text, parent, action) {
@@ -139,9 +143,11 @@ function select(event) {
   library();
 }
 function updateTimeline() {
-  const length = duration();
+  const length = timelineLength();
   $("seek").max = length;
-  $("count").textContent = `${events.length} effet${events.length === 1 ? "" : "s"} · ${length} s`;
+  clock=Math.min(clock,length);
+  positionUI();
+  updateEndMarker(length);
   $("undo").disabled = !undoStack.length;
   $("clear").disabled = !events.length;
   $("ruler").replaceChildren();
@@ -158,7 +164,7 @@ function updateTimeline() {
     if (row < 0) row = ends.indexOf(Math.min(...ends));
     ends[row] = e.t;
     const b = mount("button",effects[e.type][1],$("markers"),() => select(e));
-    b.className = `marker${e === selected ? " active" : ""}`;
+    b.className = `marker${e === selected ? " active" : ""}${endTime!==null && e.t>=endTime ? " after-end" : ""}`;
     b.style.left = `${clamp(e.t / length * 100,2,98)}%`;
     b.style.top = `${22+row*22}px`;
     b.style.setProperty("--effect",e.color);
@@ -193,6 +199,68 @@ function updateTimeline() {
     };
   }
 }
+function updateEndMarker(length=timelineLength()) {
+  const end=duration(), percent=end/length*100;
+  const marker=$("end-marker");
+  $("end-boundary").style.left=percent+"%";
+  $("end-boundary").classList.toggle("end-near-left",percent<19);
+  $("cut-region").style.left=percent+"%";
+  $("cut-region").hidden=endTime===null||percent>=100;
+  marker.textContent="Fin · "+fmt(end)+" s";
+  marker.title="Glisser pour déplacer la fin, ou utiliser les flèches.";
+  marker.setAttribute("aria-label","Fin "+(endTime===null?"automatique":"du spectacle")+" à "+fmt(end)+" secondes");
+  $("end-reset").hidden=endTime===null;
+  $("count").textContent=events.length+" effet"+(events.length===1?"":"s")+" · "+fmt(end)+" s";
+}
+function cleanEnd(seconds,length=timelineLength()){
+  return clamp(Math.round(seconds*10)/10,.1,Math.min(maxEndTime,length));
+}
+function setEnd(seconds) {
+  if(recording||exportingGif||endTime===seconds)return;
+  snapshot();
+  if(playing)playback(false);
+  previews=[];
+  endTime=seconds;
+  updateTimeline();
+}
+function bindEndMarker(){
+  const marker=$("end-marker");
+  $("end-here").onclick=()=>setEnd(cleanEnd(clock));
+  $("end-reset").onclick=()=>setEnd(null);
+  marker.onclick=()=>seek(duration());
+  marker.onkeydown=event=>{
+    const shift=event.shiftKey?1:.1;
+    const target={ArrowLeft:duration()-shift,ArrowRight:duration()+shift,Home:.1,End:timelineLength()};
+    if(!Object.hasOwn(target,event.key))return;
+    event.preventDefault();
+    setEnd(cleanEnd(target[event.key]));
+  };
+  marker.onpointerdown=event=>{
+    if(event.button!==0||recording||exportingGif)return;
+    event.stopPropagation();
+    const length=timelineLength(), width=$("track").clientWidth, origin=duration(), start=event.clientX;
+    let dragged=false;
+    marker.setPointerCapture(event.pointerId);
+    marker.onpointermove=move=>{
+      if(!dragged&&Math.abs(move.clientX-start)<3)return;
+      const proposed=cleanEnd(origin+(move.clientX-start)/Math.max(1,width)*length,length);
+      if(!dragged&&proposed===origin)return;
+      if(!dragged){
+        snapshot();
+        if(playing)playback(false);
+        previews=[];
+      }
+      dragged=true;
+      endTime=proposed;
+      updateEndMarker(length);
+    };
+    marker.onpointerup=marker.onpointercancel=()=>{
+      marker.onpointermove=null;
+      if(dragged)updateTimeline();
+    };
+  };
+}
+bindEndMarker();
 function place(x,y,brush=false) {
   if (recording) return;
   if (events.length >= 350) {help("La chronologie contient déjà 350 effets."); return;}
@@ -606,7 +674,7 @@ function sound(e) {
 function positionUI() {
   $("clock").value=timeLabel(clock);
   $("seek").value=clock;
-  $("playhead").style.left=`${clock/duration()*100}%`;
+  $("playhead").style.left=`${clock/timelineLength()*100}%`;
 }
 function playback(active) {
   playing=active;
@@ -617,7 +685,7 @@ function seek(value) {
   playback(false);
   previews=[];
   cover=false;
-  clock=clamp(Number(value),0,duration());
+  clock=clamp(Number(value),0,timelineLength());
   positionUI();
 }
 function start() {
@@ -634,7 +702,7 @@ function tick(now) {
   if (playing) {
     const old=clock;
     clock=Math.min(duration(),clock+Math.max(0,now-previous)/1000);
-    for (const event of events) if (event.t>old && event.t<=clock) sound(event);
+    for (const event of events) if (event.t>old && event.t<=clock && event.t<duration()) sound(event);
     positionUI();
     if (clock>=duration()) {
       playback(false);
@@ -672,65 +740,104 @@ function validEvent(e) {
     && [["x",0,1],["y",0,1],["t",0,295],["size",40,160],["power",25,150],["delay",0,5],["seed",0,2147483647]]
       .every(([key,min,max])=>Number.isFinite(e[key]) && e[key]>=min && e[key]<=max);
 }
-function replaceEvents(items,showCover=false) {
+function replaceEvents(items,showCover=false,newEnd=null) {
   seek(0);
   events=items.map(e=>({...e}));
+  endTime=newEnd;
   cover=showCover;
   playback(false);
   select(null);
 }
 
-async function exportGif() {
+// GIF89a, 256 couleurs et compression LZW par image.
+const gifRedBlue=Uint8Array.from({length:256},(_,i)=>Math.round(i*5/255));
+const gifGreen=Uint8Array.from({length:256},(_,i)=>Math.round(i*6/255));
+function gifWriter(width,height,hasAlpha) {
+  const cache=new Uint8Array(32768), pieces=[];
+  let used=0;
+  function flush() {if(used){pieces.push(cache.slice(0,used));used=0;}}
+  function byte(n) {cache[used++]=n;if(used===cache.length)flush();}
+  function word(n) {byte(n);byte(n>>8);}
+  function bytes(...values) {for(const n of values)byte(n);}
+  function ascii(str) {for(const char of str)byte(char.charCodeAt(0));}
+  ascii("GIF89a");word(width);word(height);bytes(247,0,0,0,0,0);
+  for(let r=0;r<6;r++)for(let g=0;g<7;g++)for(let b=0;b<6;b++)bytes(r*51,Math.round(g*42.5),b*51);
+  bytes(0,0,0,0,0,0,0,0,0,33,255,11);ascii("NETSCAPE2.0");bytes(3,1,0,0,0);
+  const links=new Uint16Array(4096*256), touched=new Uint32Array(4096-258);
+  const block=new Uint8Array(255);
+  function frame(px,delay) {
+    bytes(33,249,4,hasAlpha?9:4);word(delay);bytes(0,0,44);
+    word(0);word(0);word(width);word(height);bytes(0,8);
+    let usedLinks=0, codeWidth=9, next=258, bits=0, bitCount=0, blockLength=0, current=-1;
+    function flushBlock() {
+      if(!blockLength)return;
+      byte(blockLength);
+      for(let j=0;j<blockLength;j++)byte(block[j]);
+      blockLength=0;
+    }
+    function push(n) {block[blockLength++]=n;if(blockLength===255)flushBlock();}
+    function emit(n) {
+      bits|=n<<bitCount;bitCount+=codeWidth;
+      while(bitCount>=8){push(bits&255);bits>>>=8;bitCount-=8;}
+    }
+    function clearLinks() {while(usedLinks)links[touched[--usedLinks]]=0;}
+    emit(256);
+    for(let i=0;i<px.length;i+=4) {
+      const index=hasAlpha&&px[i+3]<49?0:1+gifRedBlue[px[i]]*42+gifGreen[px[i+1]]*6+gifRedBlue[px[i+2]];
+      if(current<0){current=index;continue;}
+      const key=(current<<8)|index, code=links[key];
+      if(code){current=code;continue;}
+      emit(current);
+      if(next===4096){
+        emit(256);clearLinks();codeWidth=9;next=258;
+      }else{
+        links[key]=next++;touched[usedLinks++]=key;
+        if(next>(1<<codeWidth))codeWidth++;
+      }
+      current=index;
+    }
+    if(current>=0){emit(current);if(next===(1<<codeWidth)&&codeWidth<12)codeWidth++;}
+    emit(257);
+    if(bitCount)push(bits&255);
+    flushBlock();byte(0);clearLinks();
+  }
+  return {frame,finish(){byte(59);flush();return new Blob(pieces,{type:"image/gif"});}};
+}
+
+async function exportGif(requestedWidth=1024) {
   if(exportingGif || recording)return;
   if(!events.length){help("Ajoutez un effet avant d’exporter le GIF.");return;}
-  const fps=16, width=480, height=280, span=Math.min(30,duration());
-  const frameCount=Math.round(span*fps);
-  const oldClock=clock,oldCover=cover,oldPlaying=playing;
+  const width=[480,1024,2048].includes(requestedWidth)?requestedWidth:1024;
+  const height=Math.round(width*H/W), fps=16, span=Math.min(30,duration());
+  const frameCount=Math.ceil(span*fps-1e-8), hasAlpha=transparent;
+  const oldClock=clock,oldCover=cover,oldPlaying=playing,liveContext=ctx;
   exportingGif=true;playback(false);previews=[];
   const containers=document.querySelectorAll("header, main");
   containers.forEach(el=>el.inert=true);
-  const small=document.createElement("canvas");small.width=width;small.height=height;
-  const frame=small.getContext("2d",{willReadFrequently:true});
-  const chunks=[], buf=[], u8=(...a)=>buf.push(...a), le=v=>u8(v&255,v>>8&255);
-  const ascii=str=>u8(...Array.from(str,c=>c.charCodeAt(0)));
-  const flush=()=>{if(buf.length){chunks.push(Uint8Array.from(buf));buf.length=0;}};
-  ascii("GIF89a");le(width);le(height);u8(247,0,0,0,0,0);
-  for(let r=0;r<6;r++)for(let g=0;g<7;g++)for(let b=0;b<6;b++)u8(r*51,Math.round(g*42.5),b*51);
-  u8(0,0,0,0,0,0,0,0,0,33,255,11);ascii("NETSCAPE2.0");u8(3,1,0,0,0);
   try{
+    const target=document.createElement("canvas");
+    target.width=width;target.height=height;
+    const frame=target.getContext("2d",{willReadFrequently:true});
+    const writer=gifWriter(width,height,hasAlpha);
+    frame.setTransform(width/W,0,0,height/H,0,0);
     for(let i=0;i<frameCount;i++){
-      if(i%4===0){
-        help("Export GIF en cours… "+Math.round(i/frameCount*100)+" %");
+      if(i%2===0){
+        help("Export GIF "+width+" × "+height+"… "+Math.round(i/frameCount*100)+" %");
         await new Promise(resolve=>setTimeout(resolve,0));
       }
-      background();
-      for(const effect of events)renderEffect(effect,i/fps-effect.t);
-      frame.clearRect(0,0,width,height);frame.drawImage(canvas,0,0,width,height);
-      const px=frame.getImageData(0,0,width,height).data;
-      u8(33,249,4,transparent?9:4);le(Math.round((i+1)*100/fps)-Math.round(i*100/fps));u8(0,0,44);
-      le(0);le(0);le(width);le(height);u8(0,8);
-      let count=0,bits=0,bytes=[],cur=-1,next=258;
-      const dict=new Map();
-      function code(v){bits|=v<<count;count+=9;while(count>=8){bytes.push(bits&255);bits>>=8;count-=8;}}
-      code(256);
-      for(let n=0;n<px.length;n+=4){
-        const idx=transparent&&px[n+3]<49?0:1+Math.round(px[n]*5/255)*42+Math.round(px[n+1]*6/255)*6+Math.round(px[n+2]*5/255);
-        if(cur<0){cur=idx;continue;}
-        const key=cur*256+idx, hit=dict.get(key);
-        if(hit!==undefined){cur=hit;continue;}
-        code(cur);
-        if(next>=505){code(256);dict.clear();next=258;}else dict.set(key,next++);
-        cur=idx;
-      }
-      if(cur>=0)code(cur);code(257);if(count)bytes.push(bits&255);
-      for(let n=0;n<bytes.length;n+=255){const block=bytes.slice(n,n+255);u8(block.length,...block);}
-      u8(0);flush();
+      // Redessiner les particules à la résolution de sortie, sans agrandir l’aperçu.
+      ctx=frame;
+      try{
+        background();
+        for(const effect of events)renderEffect(effect,i/fps-effect.t);
+      }finally{ctx=liveContext;}
+      writer.frame(frame.getImageData(0,0,width,height).data,Math.round(Math.min(span,(i+1)/fps)*100)-Math.round(i*100/fps));
     }
-    u8(59);flush();
-    download(new Blob(chunks,{type:"image/gif"}),"eclat-spectacle.gif");
-    help("GIF exporté"+(transparent?" sur fond transparent":"")+(duration()>30?" (premières 30 secondes).":"."));
+    download(writer.finish(),"eclat-spectacle-"+width+"x"+height+".gif");
+    help("GIF "+width+" × "+height+" exporté"+(hasAlpha?" sur fond transparent":"")+(duration()>30?" (premières 30 secondes).":"."));
   }catch(error){console.error(error);help("L’export GIF a échoué.");}
   finally{
+    ctx=liveContext;
     containers.forEach(el=>el.inert=false);exportingGif=false;clock=oldClock;cover=oldCover;
     previous=performance.now();playback(oldPlaying);positionUI();paint(previous);
   }
@@ -791,7 +898,9 @@ $("project-file").onchange=async event=>{
     const project=JSON.parse(await file.text());
     if (project.version!==1 || !Array.isArray(project.events) || project.events.length>350 || !project.events.every(validEvent)) throw new Error();
     undoStack=[];
-    replaceEvents(project.events);
+    const savedEnd=project.endTime;
+    if(savedEnd!=null && (!Number.isFinite(savedEnd)||savedEnd<.1||savedEnd>maxEndTime))throw new Error();
+    replaceEvents(project.events,false,savedEnd==null?null:Math.round(savedEnd*10)/10);
     const version=++decorVersion;
     setDecor(null);
     transparent=project.transparent===true;nightBackdrop=project.nightBackdrop===true;
@@ -802,7 +911,7 @@ $("project-file").onchange=async event=>{
   } catch {help("Ce fichier projet est invalide ou incompatible.");}
 };
 $("save").onclick=()=>{
-  download(new Blob([JSON.stringify({version:1,events,photo:decorPhoto,transparent,nightBackdrop,filter:$("filter").value},null,2)],{type:"application/json"}),"eclat-projet.json");
+  download(new Blob([JSON.stringify({version:1,events,endTime,photo:decorPhoto,transparent,nightBackdrop,filter:$("filter").value},null,2)],{type:"application/json"}),"eclat-projet.json");
   help("Projet enregistré.");
 };
 $("background").onclick=()=>{$("decor-dialog").returnValue=""; $("decor-dialog").showModal();};
@@ -848,7 +957,7 @@ $("export").onclick=()=>{
 };
 $("export-dialog").onclose=event=>{
   if (event.target.returnValue==="video") record();
-  if (event.target.returnValue==="gif") exportGif();
+  if (event.target.returnValue==="gif") exportGif(Number($("gif-resolution").value));
   if (event.target.returnValue==="png") canvas.toBlob(blob=>{
     if (blob) {download(blob,"eclat-scene.png"); help("Image exportée.");}
   });
@@ -878,12 +987,12 @@ $("seek").oninput=event=>seek(event.target.value);
 $("track").onclick=event=>{
   if (recording || event.target.closest("button")) return;
   const r=$("track").getBoundingClientRect();
-  seek((event.clientX-r.left)/r.width*duration());
+  seek((event.clientX-r.left)/r.width*timelineLength());
 };
 $("undo").onclick=()=>{
   if (!undoStack.length) return;
   const prev=undoStack.pop();
-  replaceEvents(prev.events,prev.cover);
+  replaceEvents(prev.events,prev.cover,prev.endTime);
 };
 $("clear").onclick=()=>{snapshot(); replaceEvents([]); help("Chronologie vidée. Vous pouvez annuler.");};
 $("remove").onclick=()=>{
@@ -892,7 +1001,6 @@ $("remove").onclick=()=>{
   previews=previews.filter(p=>p.e!==selected);
   events=events.filter(e=>e!==selected);
   select(null);
-  if (clock>duration()) seek(duration());
 };
 $("unselect").onclick=()=>select(null);
 $("random-color").onchange=()=>{

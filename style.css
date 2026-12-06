@@ -14,3 +14,8 @@
 .letter-chip:focus-within{outline:2px solid #d5a9ff}
 .inspector .random-color-option{justify-content:flex-start;align-items:center;gap:8px;cursor:pointer;margin-top:8px}
 .random-color-option input{margin:0;accent-color:#c89aef}
+#cut-region{position:absolute;inset:0 0 0 auto;background:rgba(9,8,12,.51);pointer-events:none}
+.marker.after-end:not(.active){opacity:.5}
+#end-boundary{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #ffc783;z-index:3;pointer-events:none}
+#end-marker{position:absolute;right:2px;top:1px;padding:1px 5px;border-color:#ffc783;background:#49311f;color:#ffe0ad;font:600 .72rem/16px Consolas,monospace;cursor:ew-resize;touch-action:none;pointer-events:auto}
+.end-near-left #end-marker{left:2px;right:auto}
