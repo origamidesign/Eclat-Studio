@@ -159,7 +159,10 @@ updateControls=function(){
 };
 modeSelect.onchange=()=>{
  if(recording||exportingGif)return;
- if(selected)snapshot();current().letterMode=modeSelect.value;renderSwatches();
+ if(selected)snapshot();
+ current().letterMode=modeSelect.value;
+ if(modeSelect.value==="multi")delete current().randomColor;
+ updateControls();
 };
 $("message").addEventListener("input",renderSwatches);
 $("message").addEventListener("change",renderSwatches);
@@ -167,7 +170,7 @@ const basicSetColor=setColor;
 setColor=function(color){
  const e=current();
  if(e.type==="text"&&e.letterMode!=="single"){
-  if(selected)snapshot();e.color=color;e.letterMode="single";updateControls();updateTimeline();
+  if(selected)snapshot();e.color=color;e.letterMode="single";delete e.randomColor;updateControls();updateTimeline();
  }else basicSetColor(color);
 };
 const demoPhrase={...defaults("text"),text:"FELIZ\nNATAL",color:"#fbe677",letterMode:"multi",x:.50,y:.46,t:0,size:146,power:126,seed:1971};

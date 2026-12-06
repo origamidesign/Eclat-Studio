@@ -8,6 +8,7 @@ const effects = {
   ring:["Anneau","◉","#83ddff","Feux"],
   palm:["Palmier","✷","#ff967f","Feux"],
   crackle:["Crépitement","✧","#fff0bb","Feux"],
+  crackleDense:["Crépitement intense","✹","#ffce78","Feux"],
   mix:["Multicolore","✦","#f39fce","Feux"],
   heart:["Cœur","♡","#ff769e","Formes"],
   star:["Étoile","☆","#ffe38b","Formes"],
@@ -21,6 +22,12 @@ const effects = {
   comet:["Comète","☄","#ffc49c","Ambiance"]
 };
 const palette = ["#e2a3ff","#ff769e","#ffcc79","#83ddff","#85ebac","#fff4da"];
+const randomPalette = [...palette,"#ff515d","#ffe769","#2ee9df","#aa83ff","#ff8c43","#6ba8ff"];
+let lastRandomColor = "";
+function rollColor(avoid) {
+  const available=randomPalette.filter(color=>color!==avoid&&color!==lastRandomColor);
+  return lastRandomColor=available[Math.floor(Math.random()*available.length)];
+}
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
 const fmt = value => value.toLocaleString("fr-FR",{maximumFractionDigits:1});
 const timeLabel = value => `${String(Math.floor(value / 60)).padStart(2,"0")}:${(value % 60).toFixed(1).padStart(4,"0")}`;
@@ -47,7 +54,7 @@ let transparent = false, exportingGif = false;
 let previews = [], lastStroke = null, undoStack = [];
 const defaultLetterDuration=3.5, minLetterDuration=1, maxLetterDuration=8;
 const letterDuration=e=>Number.isFinite(e.letterDuration)?clamp(e.letterDuration,minLetterDuration,maxLetterDuration):defaultLetterDuration;
-const effectSpan=e=>e.type==="text"?1.5+letterDuration(e):
+const effectSpan=e=>e.type==="text"?1.5+letterDuration(e):e.type==="crackleDense"?3.8:
   (["willow","brocade","duo"].includes(e.type)?5.9:["bloom","mix"].includes(e.type)?4.5:3.5);
 const duration = () => Math.max(12,Math.ceil(Math.max(6,...events.map(e=>e.t+Math.max(6,effectSpan(e))))/3)*3);
 const current = () => selected || next;
@@ -77,6 +84,7 @@ function updateControls() {
     $(key).value = e[key];
     $(key+"-value").textContent = fmt(e[key]) + (key === "delay" ? " s" : " %");
   }
+  $("random-color").checked = e.randomColor===true;
   $("colors").replaceChildren();
   for (const color of palette) {
     const button = mount("button",null,$("colors"),() => setColor(color));
@@ -94,6 +102,7 @@ function updateControls() {
 function setColor(color) {
   if (selected) snapshot();
   current().color = color;
+  delete current().randomColor;
   updateControls();
   updateTimeline();
 }
@@ -109,7 +118,9 @@ function library() {
     if (group !== category) continue;
     const b = mount("button",null,$("effects"),() => {
       if (selected) snapshot();
-      Object.assign(current(),{type,color});
+      const e=current();
+      Object.assign(e,{type,color:e.randomColor?e.color:color});
+      if(type==="text"&&e.randomColor)e.letterMode="single";
       updateControls();
       updateTimeline();
       library();
@@ -188,6 +199,10 @@ function place(x,y,brush=false) {
   if (!brush || !lastStroke) snapshot();
   const config = current();
   const e = {...config,x,y,t:Math.round(clamp(clock+config.delay,0,295)*10)/10,seed:Math.floor(Math.random()*2147483647)};
+  if(e.randomColor){
+    e.color=rollColor(config.color);
+    if(e.type==="text")e.letterMode="single";
+  }
   events.push(e);
   cover = false;
   if (!playing) previews.push({e,start:performance.now()+e.delay*1000,played:false});
@@ -551,6 +566,8 @@ function renderEffect(e,age) {
     ctx.shadowBlur=18;
     ctx.lineWidth=3*scale;
     ctx.stroke();
+  } else if (e.type==="crackleDense") {
+    renderDenseCrackle(e,age,x,y,scale,power);
   } else if (e.type==="text") {
     renderLettering(e,age,x,y,scale,power);
   } else {
@@ -650,6 +667,7 @@ function showPhoto(url,version) {
 function validEvent(e) {
   return e && Object.hasOwn(effects,e.type) && /^#[0-9a-f]{6}$/i.test(e.color)
     && typeof e.text==="string" && e.text.length<=24
+    && (e.randomColor===undefined || typeof e.randomColor==="boolean")
     && (e.letterDuration===undefined || (Number.isFinite(e.letterDuration) && e.letterDuration>=minLetterDuration && e.letterDuration<=maxLetterDuration))
     && [["x",0,1],["y",0,1],["t",0,295],["size",40,160],["power",25,150],["delay",0,5],["seed",0,2147483647]]
       .every(([key,min,max])=>Number.isFinite(e[key]) && e[key]>=min && e[key]<=max);
@@ -877,6 +895,18 @@ $("remove").onclick=()=>{
   if (clock>duration()) seek(duration());
 };
 $("unselect").onclick=()=>select(null);
+$("random-color").onchange=()=>{
+  const e=current(), checkbox=$("random-color");
+  if(recording||exportingGif){checkbox.checked=e.randomColor===true;return;}
+  if(selected)snapshot();
+  if(checkbox.checked){
+    e.randomColor=true;
+    if(selected)e.color=rollColor(e.color);
+    if(e.type==="text")e.letterMode="single";
+  }else delete e.randomColor;
+  updateControls();
+  updateTimeline();
+};
 for (const key of ["size","power","delay"]) {
   let before=null;
   $(key).oninput=event=>{

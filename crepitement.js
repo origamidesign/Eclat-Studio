@@ -90,6 +90,56 @@ function goldRain(e,t,x,y,scale,power){
     }
   }
 }
+// Localized crackling: fixed points of ignition, only tiny flecks around them.
+const denseCache=new WeakMap();
+function densePops(e){
+  const key=e.seed+"|"+e.power, saved=denseCache.get(e);
+  if(saved?.key===key)return saved.pops;
+  const r=rng(e.seed^0x452bb15), pops=[], pockets=[];
+  for(let i=0;i<15;i++){
+    const a=i*2.399963+r()*.45, radius=36*Math.sqrt((i+.3)/15);
+    pockets.push([Math.cos(a)*radius,Math.sin(a)*radius*.76]);
+  }
+  const count=Math.round(98*(.3+.7*e.power/100));
+  const span=[.04,.38,.80,1.34,1.99,2.52,3.01];
+  for(let i=0;i<count;i++){
+    const [x,y]=pockets[Math.floor(r()*pockets.length)], group=i%span.length;
+    const time=span[group]+r()*(group<2?.33:.44), life=.11+r()*.17;
+    const accent=r(), flecks=[];
+    for(let n=0;n<4+Math.floor(accent*3);n++){
+      const a=r()*TAU, reach=3+r()*8;
+      flecks.push([Math.cos(a)*reach,Math.sin(a)*reach,.012+r()*.07,r()]);
+    }
+    pops.push({x:x+(r()-.5)*8,y:y+(r()-.5)*8,time,life,accent,flecks});
+  }
+  denseCache.set(e,{key,pops});return pops;
+}
+function renderDenseCrackle(e,age,x,y,scale,power){
+  const hue=rgb(e.color), halo=lightSprite(hue), hot=lightSprite(mixRgb(hue,[255,249,231],.68));
+  const strength=Math.min(1.25,.42+power*.65);
+  ctx.lineCap="round";
+  for(const p of densePops(e)){
+    const t=age-p.time;if(t<0||t>p.life)continue;
+    const x0=x+p.x*scale,y0=y+p.y*scale;
+    const pop=Math.exp(-t*(23+(1-p.accent)*12))*strength;
+    if(pop>.055){
+      lamp(halo,x0,y0,(9+p.accent*12)*scale,pop*.78);
+      lamp(hot,x0,y0,(2.5+p.accent*3.1)*scale,pop);
+    }
+    for(const [vx,vy,delay,gleam] of p.flecks){
+      const d=t-delay;if(d<0)continue;
+      const travel=1-Math.exp(-d*11), a=(1-t/p.life)**.78*strength*(.45+.55*gleam);
+      const px=x0+vx*travel*scale,py=y0+(vy*travel+27*d*d)*scale;
+      if(gleam>.5){
+        const back=1-Math.exp(-Math.max(0,d-.046)*11);
+        ctx.strokeStyle=e.color;ctx.globalAlpha=a*.68;ctx.lineWidth=(.45+.48*gleam)*scale;
+        ctx.beginPath();ctx.moveTo(x0+vx*back*scale,y0+(vy*back+16*d*d)*scale);ctx.lineTo(px,py);ctx.stroke();
+      }
+      lamp(halo,px,py,(2.6+gleam*3)*scale,a*.86);
+      lamp(hot,px,py,(1.05+gleam*1.35)*scale,a);
+    }
+  }
+}
 shell=function(e,age,x,y,scale,power){
   quietShell(e,age,x,y,scale,power);
   if(!crackleRockets.has(e.type))return;
@@ -97,7 +147,8 @@ shell=function(e,age,x,y,scale,power){
   renderCrackles(e,age,x,y,scale,power);
 };
 sound=function(e){
-  if(!crackleRockets.has(e.type)){oldSound(e);return;}
+  const dense=e.type==="crackleDense";
+  if(!dense&&!crackleRockets.has(e.type)){oldSound(e);return;}
   if(muted||!audio||audio.state!=="running")return;
   const rate=audio.sampleRate, launch=ignitionTime(e), base=audio.createBuffer(1,Math.ceil(rate*4.5),rate), data=base.getChannelData(0);
   const r=rng(e.seed^0x197e9971), power=e.power/100;
@@ -108,11 +159,18 @@ sound=function(e){
       data[offset+n]+=amp*Math.exp(-t/(length*.22))*(carrier?f*.8+Math.sin(t*carrier*TAU*(1-t*.54))*.43:noise-f*.7);
     }
   };
-  burst(.01,.13,.067,.78,105);
-  burst(launch,.65,.36*Math.min(1,power),.072,57);
-  for(const cl of crackleClusters(e)){
-    burst(launch+cl.onset,.026+(.024*r()),(.023+.04*r())*Math.min(1.1,power),.34);
-    if(r()>.44)burst(launch+cl.onset+.062+r()*.14,.021,.025*Math.min(1,power),.48);
+  if(dense){
+    for(const p of densePops(e)){
+      burst(p.time,.027+.026*r(),(.045+.10*p.accent)*Math.min(1.25,power),.30+.24*r());
+      if(p.accent>.69)burst(p.time+.033,.018,.036*Math.min(1,power),.48);
+    }
+  }else{
+    burst(.01,.13,.067,.78,105);
+    burst(launch,.65,.36*Math.min(1,power),.072,57);
+    for(const cl of crackleClusters(e)){
+      burst(launch+cl.onset,.026+(.024*r()),(.023+.04*r())*Math.min(1.1,power),.34);
+      if(r()>.44)burst(launch+cl.onset+.062+r()*.14,.021,.025*Math.min(1,power),.48);
+    }
   }
   for(let i=0;i<data.length;i++) if(Math.abs(data[i])>.88)data[i]=Math.sign(data[i])*.88;
   const source=audio.createBufferSource();source.buffer=base;source.connect(audio.destination);
@@ -135,11 +193,12 @@ const demoCrackle=[
   ["bloom",.53,.32,2.15,107,103,450,"#f9b9e8"],
   ["willow",.65,.32,2.56,129,114,991,"#ffcf74"],
   ["crackle",.52,.40,3.10,152,146,313,"#ffe9b1"],
-  ["crackle",.73,.27,3.46,121,118,612,"#beceff"]
+  ["crackle",.73,.27,3.46,121,118,612,"#beceff"],
+  ["crackleDense",.50,.43,7.8,130,135,472,"#ffce78"]
 ].map(([type,x,y,t,size,power,seed,color])=>({...defaults(type),x,y,t,size,power,seed,color}));
 $("crackle-demo").onclick=()=>{
   if(recording||exportingGif)return;
-  snapshot();replaceEvents(demoCrackle);help("Démo Crépitement en cascade. Lancez la lecture pour voir les salves.");
+  snapshot();replaceEvents(demoCrackle);help("Démo Crépitement en cascade, puis Crépitement intense au centre.");
 };
 
 const oldMuteClick=$("sound").onclick;
