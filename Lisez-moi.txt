@@ -1,0 +1,8 @@
+Éclat Studio : durée des lettres
+
+Ouvrez index.html. Dans la chronologie, sélectionnez un Message en feu,
+puis choisissez Durée des lettres (1 à 8 secondes). Le décollage garde sa vitesse.
+Le réglage est enregistré avec le projet et s’applique aux exports.
+
+Pour tester ORIGAMI / DESIGN, cliquez Ouvrir et sélectionnez
+Origami Design\Origami Design.json (4,5 s).

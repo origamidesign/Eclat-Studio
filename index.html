@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141219">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./style.css">
+<title>Éclat Studio</title>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><span class="logo">✳</span><span>Éclat <strong>Studio</strong><small>ATELIER PYROTECHNIQUE VIRTUEL</small></span></a>
+  <div class="actions"><button id="open">Ouvrir</button><button id="save">Enregistrer</button><button class="primary" id="export">↓ Exporter</button></div>
+</header>
+<main>
+  <div class="intro"><div><h1>Atelier de création</h1><p>Composez un spectacle et faites briller la nuit.</p></div><div class="actions"><button id="text-tool">✧ Message en feu</button><button id="phrase-demo">Aa Démo Lettres</button><button id="demo">✦ Charger la démo</button><button id="crackle-demo">✧ Démo Crépitement</button><button id="cinema-demo">✺ Démo Grand spectacle</button></div></div>
+  <div class="workspace">
+    <aside class="panel library">
+      <h2>Bibliothèque</h2>
+      <div class="tabs" id="tabs" aria-label="Catégories"></div>
+      <div id="effects" class="effects"></div>
+    </aside>
+    <section class="panel stage">
+      <div class="stage-head"><h2><span class="dot"></span> Scène</h2><div class="actions"><button id="background">Décor</button><button id="focus" title="Plein écran" aria-label="Plein écran">⛶</button></div></div>
+      <div class="viewport"><canvas id="scene" width="960" height="560" tabindex="0" aria-label="Scène. Cliquez ou appuyez sur Entrée pour ajouter un effet."></canvas><div class="stage-hint" id="hint">⊕ Cliquez dans le ciel pour placer un effet</div></div>
+      <div class="transport"><button class="primary" id="play">▶ Lire</button><button id="stop" title="Revenir au début">↺</button><output id="clock">00:00.0</output><input id="seek" aria-label="Position de lecture" type="range" min="0" max="12" value="0" step=".05"><button id="sound" aria-pressed="false">Son coupé</button></div>
+    </section>
+    <aside class="panel inspector">
+      <h2>Réglages de l’effet</h2>
+      <div class="selected"><span id="selected-icon">✺</span><div><strong id="selected-name">Chrysanthème</strong><small id="selection-label">Prochain effet</small></div></div>
+      <label>Couleur</label><div id="colors" class="colors"></div>
+      <label for="size">Taille <output id="size-value"></output></label><input id="size" type="range" min="40" max="160" step="1" value="100">
+      <label for="power">Intensité <output id="power-value"></output></label><input id="power" type="range" min="25" max="150" value="100">
+      <label for="delay">Délai <output id="delay-value"></output></label><input id="delay" type="range" min="0" max="5" step=".1" value="0">
+      <div id="message-controls" hidden><label for="message">Texte dans le ciel</label><textarea id="message" rows="2" maxlength="24">BONNE FÊTE</textarea><div id="phrase-settings" hidden><label for="letter-duration">Durée des lettres <output id="letter-duration-value" for="letter-duration"></output></label><input id="letter-duration" type="range" min="1" max="8" step=".1" value="3.5"><label for="phrase-mode">Couleurs des lettres</label><select id="phrase-mode"><option value="multi">Une couleur par lettre</option><option value="single">Couleur unique</option></select><div id="phrase-colors" class="phrase-colors"></div></div></div>
+      <button id="unselect" hidden>Modifier le prochain effet</button>
+    </aside>
+  </div>
+  <section class="panel timeline">
+    <div class="timeline-head"><div><h2>Chronologie</h2><span id="count"></span></div><div class="actions"><button id="undo" title="Annuler le dernier ajout">↶ Annuler</button><button id="clear">Tout effacer</button></div></div>
+    <div class="track" id="track"><div id="ruler"></div><div id="markers"></div><div id="playhead"></div></div>
+    <div class="timeline-foot"><span>Glissez les effets pour ajuster leur timing.</span><button id="remove" hidden>Supprimer l’effet sélectionné</button><span><kbd>Espace</kbd> Lire / Pause</span></div>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<dialog id="export-dialog"><form method="dialog"><h2>Exporter le spectacle</h2><p>PNG pour l’image actuelle, GIF pour une boucle de 30 secondes maximum, ou vidéo pour toute la séquence.</p><div class="actions"><button value="cancel">Fermer</button><button value="png">Image PNG</button><button value="gif">GIF animé</button><button class="primary" value="video">Vidéo</button></div></form></dialog>
+<dialog id="decor-dialog"><form method="dialog"><h2>Décor de la scène</h2><label for="filter">Filtre</label><select id="filter"><option value="none">Naturel</option><option value="saturate(1.6)">Vif</option><option value="grayscale(1)">Noir et blanc</option><option value="sepia(.65)">Sépia</option></select><div class="actions"><button value="sky">Lac de nuit</button><button value="night">Ciel noir</button><button value="transparent">Fond transparent</button><button value="photo">Importer une image</button><button value="camera">Webcam</button><button value="cancel">Fermer</button></div></form></dialog>
+<input type="file" id="project-file" accept=".json,application/json" hidden><input type="file" id="image-file" accept="image/*" hidden>
+<script src="./app.js" defer></script><script src="./crepitement.js" defer></script><script src="./grand-spectacle.js" defer></script><script src="./lettres.js" defer></script>
+</body>
+</html>
+
