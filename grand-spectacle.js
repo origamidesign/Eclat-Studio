@@ -5,7 +5,7 @@ const baseOpticalEffect=renderEffect, baseOpticalBackground=background, baseOpti
 const cinemaKinds=new Set(["brocade","duo"]);
 const fireKinds=new Set(["crackle","mix","willow","bloom","ring","palm","brocade","duo"]);
 const cinemaCache=new WeakMap(), smokeCache=new Map();
-let nightBackdrop=false;
+let nightBackdrop=true;
 effects.brocade=["Brocade dorée","❊","#ffd38e","Feux"];
 effects.duo=["Pivoine à double cœur","✺","#9a8bff","Feux"];
 
