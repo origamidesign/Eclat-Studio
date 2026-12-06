@@ -742,6 +742,7 @@ function validEvent(e) {
   return e && Object.hasOwn(effects,e.type) && /^#[0-9a-f]{6}$/i.test(e.color)
     && typeof e.text==="string" && e.text.length<=24
     && (e.randomColor===undefined || typeof e.randomColor==="boolean")
+    && (e.letterOffsets===undefined || (Array.isArray(e.letterOffsets) && e.letterOffsets.length<=3 && e.letterOffsets.every(v=>Number.isFinite(v)&&v>=-100&&v<=100)))
     && (e.letterDuration===undefined || (Number.isFinite(e.letterDuration) && e.letterDuration>=minLetterDuration && e.letterDuration<=maxLetterDuration))
     && [["x",0,1],["y",0,1],["t",0,295],["size",40,160],["power",25,150],["delay",0,5],["seed",0,2147483647]]
       .every(([key,min,max])=>Number.isFinite(e[key]) && e[key]>=min && e[key]<=max);

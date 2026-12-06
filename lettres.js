@@ -24,7 +24,7 @@ function phraseRows(value){
     .map(row=>Array.from(row.trim()));
 }
 function phraseGeometry(e){
- const key=String(e.text)+"|"+e.seed+"|"+e.power;
+ const key=String(e.text)+"|"+e.seed+"|"+e.power+"|"+(e.letterOffsets??[]).join(",");
  const old=phraseCache.get(e);if(old?.key===key)return old;
  const rows=phraseRows(e.text), glyphs=[];
  const rand=rng(e.seed^0x2f22c07f), odds=clamp(.65+e.power/218,0,1.34);
@@ -37,7 +37,8 @@ function phraseGeometry(e){
    line.push({m,i,x:width+m.advance/2,y:(row-(rows.length-1)*.5)*113});
    width+=m.advance;
   }
-  widest=Math.max(widest,width);
+  const offset=rows.length>1?(e.letterOffsets?.[row]??0)*2.65:0;
+  widest=Math.max(widest,width+Math.abs(offset)*2);
   for(const g of line){
    const points=[];
    for(const [x,y] of g.m.points){
@@ -46,7 +47,7 @@ function phraseGeometry(e){
     const lean=rand()*2-1,w=rand(),phase=rand()*TAU,count=odds>1.10&&rand()>.79?2:1;
     for(let i=0;i<count;i++)points.push({x:px+(i?2*rand()-1:0),y:py,delay,life,lean,w,phase,s:rand()});
    }
-   glyphs.push({i:g.i,x:g.x-width*.5,y:g.y,points,launch:rand()*.09+g.i*.022,flight:.72+rand()*.15,sway:(rand()-.5)*12});
+   glyphs.push({i:g.i,x:g.x-width*.5+offset,y:g.y,points,launch:rand()*.09+g.i*.022,flight:.72+rand()*.15,sway:(rand()-.5)*12});
   }
  }
  const result={key,glyphs,width:widest,height:Math.max(1,rows.length)*113};
@@ -131,6 +132,44 @@ function renderSwatches(){
   });
  }
 }
+const phraseOffsets=[0,1,2].map(i=>$("phrase-offset-"+i));
+let offsetGesture=null;
+function syncPhraseOffsets(){
+ const e=current(), count=phraseRows($("message").value).length;
+ $("phrase-layout").hidden=e.type!=="text"||count<2;
+ phraseOffsets.forEach((slider,i)=>{
+  const n=e.letterOffsets?.[i]??0;
+  $("phrase-line-"+i).hidden=i>=count;
+  slider.value=n;
+  $("phrase-offset-value-"+i).textContent=n===0?"Centrée":(n<0?"← ":"→ ")+Math.abs(n)+" %";
+ });
+}
+function applyPhraseOffsets(values){
+ const e=current();
+ if(e.type!=="text"||recording||exportingGif)return;
+ if(selected)snapshot();
+ e.letterOffsets=values;
+ syncPhraseOffsets();updateTimeline();
+}
+$("phrase-stairs").onclick=()=>{
+ const count=phraseRows($("message").value).length;
+ applyPhraseOffsets(count===3?[-35,0,35]:[-24,24]);
+};
+$("phrase-center").onclick=()=>applyPhraseOffsets([]);
+phraseOffsets.forEach((slider,i)=>{
+ slider.oninput=()=>{
+  const e=current();
+  if(e.type!=="text"||recording||exportingGif){syncPhraseOffsets();return;}
+  if(offsetGesture?.e!==e||offsetGesture.slider!==slider){
+   if(selected)snapshot();
+   offsetGesture={e,slider};
+  }
+  const values=Array.from({length:3},(_,j)=>j===i?Number(slider.value):e.letterOffsets?.[j]??0);
+  e.letterOffsets=values;
+  syncPhraseOffsets();updateTimeline();
+ };
+ slider.onchange=slider.onblur=()=>{offsetGesture=null;};
+});
 const durationSlider=$("letter-duration"), durationOutput=$("letter-duration-value");
 function syncLetterDuration(){
  const seconds=letterDuration(current());
@@ -154,7 +193,8 @@ durationSlider.oninput=()=>{
 durationSlider.onchange=durationSlider.onblur=()=>{durationGesture=null;};
 updateControls=function(){
  if(durationGesture!==current())durationGesture=null;
- basicTextControls();renderSwatches();syncLetterDuration();
+ if(offsetGesture?.e!==current())offsetGesture=null;
+ basicTextControls();renderSwatches();syncLetterDuration();syncPhraseOffsets();
 };
 modeSelect.onchange=()=>{
  if(recording||exportingGif)return;
@@ -163,7 +203,7 @@ modeSelect.onchange=()=>{
  if(modeSelect.value==="multi")delete current().randomColor;
  updateControls();
 };
-$("message").addEventListener("input",renderSwatches);
+$("message").addEventListener("input",()=>{renderSwatches();syncPhraseOffsets();});
 $("message").addEventListener("change",renderSwatches);
 const basicSetColor=setColor;
 setColor=function(color){
