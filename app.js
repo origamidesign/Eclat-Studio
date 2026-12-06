@@ -54,7 +54,7 @@ let transparent = false, exportingGif = false;
 let previews = [], lastStroke = null, undoStack = [];
 const defaultLetterDuration=3.5, minLetterDuration=1, maxLetterDuration=8;
 const letterDuration=e=>Number.isFinite(e.letterDuration)?clamp(e.letterDuration,minLetterDuration,maxLetterDuration):defaultLetterDuration;
-const effectSpan=e=>e.type==="text"?1.5+letterDuration(e):e.type==="crackleDense"?3.8:
+const effectSpan=e=>e.type==="text"?1.5+letterDuration(e):e.type==="crackleDense"?5.4:
   (["willow","brocade","duo"].includes(e.type)?5.9:["bloom","mix"].includes(e.type)?4.5:3.5);
 const duration = () => Math.max(12,Math.ceil(Math.max(6,...events.map(e=>e.t+Math.max(6,effectSpan(e))))/3)*3);
 const current = () => selected || next;

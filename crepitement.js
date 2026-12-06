@@ -114,13 +114,49 @@ function densePops(e){
   }
   denseCache.set(e,{key,pops});return pops;
 }
+const fairySnowCache=new WeakMap();
+function fairySnow(e){
+  const key=e.seed+"|"+e.power, saved=fairySnowCache.get(e);
+  if(saved?.key===key)return saved.flakes;
+  const r=rng(e.seed^0x21e7bb25), flakes=[];
+  const count=Math.round(112*(.4+.6*e.power/100));
+  for(let i=0;i<count;i++){
+    const angle=r()*TAU, reach=Math.sqrt(r()), phase=r()*TAU;
+    flakes.push({
+      x:Math.cos(angle)*reach*72, y:Math.sin(angle)*reach*47,
+      start:.20+r()*3.25, life:1.35+r()*.58, fall:40+r()*53,
+      sway:2+r()*9, phase, size:.9+r()*2, gleam:.32+r()*.68
+    });
+  }
+  fairySnowCache.set(e,{key,flakes});return flakes;
+}
+function renderFairySnow(e,age,x,y,scale,halo,hot,strength){
+  const mist=smooth(.03,.46,age)*(1-smooth(2.6,4.35,age))*.042;
+  if(mist>.001){
+    lamp(halo,x-25*scale,y,100*scale,mist);
+    lamp(halo,x+24*scale,y-5*scale,110*scale,mist);
+    lamp(halo,x,y+14*scale,102*scale,mist*.9);
+  }
+  for(const p of fairySnow(e)){
+    const t=age-p.start;if(t<0||t>=p.life)continue;
+    const u=t/p.life;
+    const drift=(Math.sin(p.phase+t*2.7)-Math.sin(p.phase))*p.sway;
+    const sx=x+(p.x+drift)*scale, sy=y+(p.y+p.fall*(.48*u+.52*u**1.65))*scale;
+    const f=smooth(0,.15,t)*(1-smooth(.69,1,u))*p.gleam*strength*.79;
+    const twinkle=(.5+.5*Math.sin(p.phase+t*(9+p.gleam*9)))**3;
+    lamp(halo,sx,sy,(4.5+p.size*1.6)*scale,f*(.40+.56*twinkle));
+    lamp(hot,sx,sy,(p.size+.31)*scale,f*(.62+1.00*twinkle));
+  }
+}
 function renderDenseCrackle(e,age,x,y,scale,power){
   const hue=rgb(e.color), halo=lightSprite(hue), hot=lightSprite(mixRgb(hue,[255,249,231],.68));
   const strength=Math.min(1.25,.42+power*.65);
+  renderFairySnow(e,age,x,y,scale,halo,hot,strength);
   ctx.lineCap="round";
   for(const p of densePops(e)){
     const t=age-p.time;if(t<0||t>p.life)continue;
-    const x0=x+p.x*scale,y0=y+p.y*scale;
+    // Élargir le nuage de points fixes, pas la distance parcourue par les étincelles.
+    const x0=x+p.x*scale*1.95,y0=y+p.y*scale*1.82;
     const pop=Math.exp(-t*(23+(1-p.accent)*12))*strength;
     if(pop>.055){
       lamp(halo,x0,y0,(9+p.accent*12)*scale,pop*.78);
@@ -128,15 +164,28 @@ function renderDenseCrackle(e,age,x,y,scale,power){
     }
     for(const [vx,vy,delay,gleam] of p.flecks){
       const d=t-delay;if(d<0)continue;
-      const travel=1-Math.exp(-d*11), a=(1-t/p.life)**.78*strength*(.45+.55*gleam);
+      const travel=1-Math.exp(-d*11);
+      const envelope=(1-t/p.life)**.72*strength*(.48+.52*gleam);
+      const shimmer=.23+.77*(.5+.5*Math.cos(TAU*(d*(8+3*gleam)+gleam*6+delay*13)))**2;
+      const a=envelope*shimmer;
       const px=x0+vx*travel*scale,py=y0+(vy*travel+27*d*d)*scale;
       if(gleam>.5){
         const back=1-Math.exp(-Math.max(0,d-.046)*11);
         ctx.strokeStyle=e.color;ctx.globalAlpha=a*.68;ctx.lineWidth=(.45+.48*gleam)*scale;
         ctx.beginPath();ctx.moveTo(x0+vx*back*scale,y0+(vy*back+16*d*d)*scale);ctx.lineTo(px,py);ctx.stroke();
       }
-      lamp(halo,px,py,(2.6+gleam*3)*scale,a*.86);
-      lamp(hot,px,py,(1.05+gleam*1.35)*scale,a);
+      lamp(halo,px,py,(2.9+gleam*3.1)*scale,envelope*(.34+.68*shimmer));
+      lamp(hot,px,py,(1.12+gleam*1.6)*scale,a*1.42);
+      if(gleam>.31){
+        // Un deuxième éclat décalé dans le temps, à côté du premier.
+        const tw=d-.028-delay*.42;
+        if(tw>0){
+          const blink=(.5+.5*Math.sin(TAU*(tw*(7+gleam*3)+gleam*4)))**4*envelope;
+          const sx=px-vy*scale*.43, sy=py+vx*scale*.43;
+          lamp(halo,sx,sy,(3.4+gleam*2.7)*scale,blink*.96);
+          lamp(hot,sx,sy,(1.35+gleam*1.15)*scale,blink*1.54);
+        }
+      }
     }
   }
 }
